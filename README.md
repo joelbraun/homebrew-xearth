@@ -24,6 +24,23 @@ Update it every 5 minutes, and start again at login:
 brew services start xearth
 ```
 
+For the look in the screenshot, create `~/.xearth-wallpaper` first:
+
+```sh
+cat > ~/.xearth-wallpaper <<'EOF'
+-mag 0.82
+-pos "sunrel 15 50"
+-rot galactic
+-night 22
+-term 25
+-grid
+-markers
+-starfreq 0.006
+-bigstars 60
+-label
+EOF
+```
+
 Stop with `brew services stop xearth`. This doesn't bring back your previous wallpaper, so make a note of it first.
 
 ## Options
@@ -46,29 +63,6 @@ To mark your own places, add `-markerfile` with a full path (`~` is not expanded
 ```
 42.33 -71.08 "Boston, MA"
 48.1  11.6   "München"  align=left
-```
-
-### Example: the screenshot above
-
-This is the `~/.xearth-wallpaper` used for the screenshot, on a 3456 × 2234 display. `-shift` is in pixels and moves the globe up to clear the Dock, so adjust it and `-mag` to suit your screen.
-
-```
--mag 0.82
--shift "0 -57"
--pos "sunrel 15 50"
--rot galactic
--shade
--day 100
--night 22
--term 25
--grid
--grid1 9
--grid2 60
--markers
--stars
--starfreq 0.006
--bigstars 60
--label
 ```
 
 ## Changes from xearth 1.1
