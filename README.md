@@ -35,7 +35,9 @@ Put xearth options in `~/.xearth-wallpaper`. Quote values that contain spaces, a
 -pos "fixed 40 -95"
 ```
 
-Options given on the command line are used instead of the file. `man xearth` lists them all; those that only apply to X11 windows, such as `-label` and `-gamma`, have no effect here.
+Options given on the command line are used instead of the file. `man xearth` lists them all; those that only apply to X11 windows, such as `-gamma`, have no effect here.
+
+`-label` shows the time, viewing position and sun position in the lower right corner. To move it, add `-labelpos` with pixel offsets from the edges: `+40+100` is the upper left, `-40-40` the lower right.
 
 To mark your own places, add `-markerfile` with a full path (`~` is not expanded). The file has one place per line:
 
@@ -46,7 +48,7 @@ To mark your own places, add `-markerfile` with a full path (`~` is not expanded
 
 ## Changes from xearth 1.1
 
-- `-markers` and `-markerfile` also work with `-ppm` output, drawn with CoreText. They are off by default there.
+- `-markers`, `-markerfile`, `-label` and `-labelpos` also work with `-ppm` output, drawn with CoreText. They are off by default there.
 - Built without imake.
 
 ## Known limits

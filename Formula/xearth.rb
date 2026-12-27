@@ -5,13 +5,13 @@ class Xearth < Formula
   sha256 "bcb1407cc35b3f6dd3606b2c6072273b6a912cbd9ed1ae22fb2d26694541309c"
   # Free to use, modify and distribute for non-commercial purposes only
   license :cannot_represent
-  revision 1
+  revision 2
 
   depends_on "libx11"
   depends_on "libxt"
-  depends_on :macos # markers use CoreText; xearth-wallpaper uses osascript and sips
+  depends_on :macos # markers and label use CoreText; xearth-wallpaper uses osascript and sips
 
-  # Draw city markers in PPM output too (upstream only draws them with X11)
+  # Draw city markers and the label in PPM output too (upstream needs X11)
   patch :DATA
 
   def install
@@ -34,6 +34,7 @@ class Xearth < Formula
       #   -pos "fixed 40 -95"
       #   -mag 0.8
       #   -markers
+      #   -label
       set -euo pipefail
 
       xearth="#{opt_bin}/xearth"
@@ -149,16 +150,19 @@ class Xearth < Formula
     marked = shell_output("#{bin}/xearth #{args} -markers -markerfile markers").b
     assert_equal plain.bytesize, marked.bytesize
     refute_equal plain, marked
+    labeled = shell_output("#{bin}/xearth #{args} -label").b
+    assert_equal plain.bytesize, labeled.bytesize
+    refute_equal plain, labeled
   end
 end
 
 __END__
 --- a/cgmarkers.c
 +++ b/cgmarkers.c
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,381 @@
 +/*
 + * cgmarkers.c
-+ * marker drawing for PPM output, using CoreGraphics and CoreText (macOS);
++ * marker and label drawing for PPM output, using CoreGraphics and CoreText (macOS);
 + * not part of the original xearth 1.1 distribution
 + *
 + * Copyright (C) 1989, 1990, 1993-1995, 1999 Kirk Lauritz Johnson
@@ -216,6 +220,9 @@ __END__
 +static CTLineRef make_line _P((const char *, CTFontRef));
 +static CGRect  label_rect _P((Spot *, int, double, double, double));
 +static int     is_free _P((CGRect, CGRect *, int));
++static void    draw_text _P((CGContextRef, CTLineRef, double, double, double));
++static void    draw_markers _P((CGContextRef, CTFontRef, double));
++static void    draw_label _P((CGContextRef, CTFontRef, double));
 +
 +
 +/* same projection as mark_location() in x11.c; returns zero if the
@@ -326,60 +333,103 @@ __END__
 +}
 +
 +
-+/* draw all visible markers into an image of wdth x hght RGB pixels
++/* draw white text with a black outline; (x, y) is the lower left corner
 + */
-+void cg_draw_markers(rgb)
-+     u_char *rgb;
++static void draw_text(ctx, line, size, x, y)
++     CGContextRef ctx;
++     CTLineRef    line;
++     double       size, x, y;
++{
++  CGFloat ascent, descent, leading;
++
++  CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
++  CGContextSetLineWidth(ctx, size * 0.2);
++  CGContextSetTextDrawingMode(ctx, kCGTextStroke);
++  CGContextSetTextPosition(ctx, x, y + descent);
++  CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
++  CTLineDraw(line, ctx);
++  CGContextSetTextDrawingMode(ctx, kCGTextFill);
++  CGContextSetTextPosition(ctx, x, y + descent);
++  CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
++  CTLineDraw(line, ctx);
++}
++
++
++/* same text as draw_label() in x11.c
++ */
++static void draw_label(ctx, font, size)
++     CGContextRef ctx;
++     CTFontRef    font;
++     double       size;
++{
++  char      text[3][128];
++  char      xs[2], ys[2];
++  int       i, xo, yo;
++  double    w, h, x, y;
++  CGFloat   ascent, descent, leading;
++  CTLineRef line;
++
++  strftime(text[0], sizeof(text[0]), "%d %b %y %H:%M %Z",
++           localtime(&current_time));
++  sprintf(text[1], "view %.1f %c %.1f %c",
++          fabs(view_lat), ((view_lat < 0) ? 'S' : 'N'),
++          fabs(view_lon), ((view_lon < 0) ? 'W' : 'E'));
++  sprintf(text[2], "sun %.1f %c %.1f %c",
++          fabs(sun_lat), ((sun_lat < 0) ? 'S' : 'N'),
++          fabs(sun_lon), ((sun_lon < 0) ? 'W' : 'E'));
++
++  /* default to the lower right corner, one line height from the edges */
++  xs[0] = ys[0] = '-';
++  xo = yo = (int) size;
++  if ((labelpos != NULL) &&
++      (sscanf(labelpos, "%1[+-]%d%1[+-]%d", xs, &xo, ys, &yo) != 4))
++  {
++    warning("label position must look like -5-5 or +5+5");
++    xs[0] = ys[0] = '-';
++    xo = yo = (int) size;
++  }
++
++  h = size * 1.3;
++  y = (ys[0] == '+') ? (hght - yo - h) : (yo + 2*h);
++
++  for (i=0; i<3; i++)
++  {
++    line = make_line(text[i], font);
++    if (line == NULL) continue;
++    w = CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
++    x = (xs[0] == '+') ? xo : (wdth - xo - w);
++    draw_text(ctx, line, size, x, y - i*h);
++    CFRelease(line);
++  }
++}
++
++
++/* draw all visible markers
++ */
++static void draw_markers(ctx, font, size)
++     CGContextRef ctx;
++     CTFontRef    font;
++     double       size;
 +{
 +  static const int tries[] = { MarkerAlignRight, MarkerAlignLeft,
 +                               MarkerAlignAbove, MarkerAlignBelow };
-+  size_t          i, npix;
-+  int             j, n, count, align;
-+  double          size, rad, gap, w;
-+  CGFloat         ascent, descent, leading;
-+  u_char         *buf;
-+  Spot           *spots;
-+  CGRect         *used, r;
-+  CGColorSpaceRef space;
-+  CGContextRef    ctx;
-+  CTFontRef       font;
-+  CTLineRef       line;
++  int       i, j, n, count, align;
++  double    rad, gap, w;
++  CGFloat   ascent, descent, leading;
++  Spot     *spots;
++  CGRect   *used, r;
++  CTLineRef line;
 +
 +  load_marker_info(markerfile);
 +  for (count=0; marker_info[count].label != NULL; count++) ;
 +  if (count == 0) return;
 +
-+  npix  = (size_t) wdth * hght;
-+  buf   = (u_char *) malloc(npix * 4);
 +  spots = (Spot *) calloc(count, sizeof(Spot));
 +  used  = (CGRect *) malloc(sizeof(CGRect) * count * 2);
-+  assert(buf != NULL && spots != NULL && used != NULL);
++  assert(spots != NULL && used != NULL);
 +
-+  for (i=0; i<npix; i++)
-+  {
-+    buf[i*4+0] = rgb[i*3+0];
-+    buf[i*4+1] = rgb[i*3+1];
-+    buf[i*4+2] = rgb[i*3+2];
-+    buf[i*4+3] = 255;
-+  }
-+
-+  space = CGColorSpaceCreateDeviceRGB();
-+  ctx   = CGBitmapContextCreate(buf, wdth, hght, 8, (size_t) wdth * 4, space,
-+                                (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
-+  if (ctx == NULL) fatal("unable to create drawing context for markers");
-+
-+  /* scale with the image, so that labels are readable at any size */
-+  size = hght / 90.0;
-+  if (size < 10) size = 10;
 +  rad  = size * 0.22;
 +  gap  = size * 0.5;
-+  font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem,
-+                                       size, NULL);
-+  assert(font != NULL);
-+
-+  CGContextSetLineJoin(ctx, kCGLineJoinRound);
-+  CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
-+  CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
 +
 +  /* dots first, so that labels can avoid all of them */
 +  n = 0;
@@ -424,18 +474,58 @@ __END__
 +    r = label_rect(&spots[j], align, w, ascent + descent, gap);
 +    used[n++] = r;
 +
-+    /* black outline, then the text itself */
-+    CGContextSetLineWidth(ctx, size * 0.2);
-+    CGContextSetTextDrawingMode(ctx, kCGTextStroke);
-+    CGContextSetTextPosition(ctx, r.origin.x, r.origin.y + descent);
-+    CGContextSetRGBFillColor(ctx, 0, 0, 0, 1);
-+    CTLineDraw(line, ctx);
-+    CGContextSetTextDrawingMode(ctx, kCGTextFill);
-+    CGContextSetTextPosition(ctx, r.origin.x, r.origin.y + descent);
-+    CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
-+    CTLineDraw(line, ctx);
++    draw_text(ctx, line, size, r.origin.x, r.origin.y);
 +    CFRelease(line);
 +  }
++
++  free(used);
++  free(spots);
++}
++
++
++/* draw markers and label, as enabled, into an image of wdth x hght RGB
++ * pixels
++ */
++void cg_annotate(rgb)
++     u_char *rgb;
++{
++  size_t          i, npix;
++  double          size;
++  u_char         *buf;
++  CGColorSpaceRef space;
++  CGContextRef    ctx;
++  CTFontRef       font;
++
++  npix = (size_t) wdth * hght;
++  buf  = (u_char *) malloc(npix * 4);
++  assert(buf != NULL);
++
++  for (i=0; i<npix; i++)
++  {
++    buf[i*4+0] = rgb[i*3+0];
++    buf[i*4+1] = rgb[i*3+1];
++    buf[i*4+2] = rgb[i*3+2];
++    buf[i*4+3] = 255;
++  }
++
++  space = CGColorSpaceCreateDeviceRGB();
++  ctx   = CGBitmapContextCreate(buf, wdth, hght, 8, (size_t) wdth * 4, space,
++                                (CGBitmapInfo) kCGImageAlphaNoneSkipLast);
++  if (ctx == NULL) fatal("unable to create drawing context");
++
++  /* scale with the image, so that labels are readable at any size */
++  size = hght / 90.0;
++  if (size < 10) size = 10;
++  font = CTFontCreateUIFontForLanguage(kCTFontUIFontEmphasizedSystem,
++                                       size, NULL);
++  assert(font != NULL);
++
++  CGContextSetLineJoin(ctx, kCGLineJoinRound);
++  CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
++  CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
++
++  if (do_markers) draw_markers(ctx, font, size);
++  if (do_label) draw_label(ctx, font, size);
 +
 +  CGContextFlush(ctx);
 +  CGContextRelease(ctx);
@@ -449,18 +539,18 @@ __END__
 +    rgb[i*3+2] = buf[i*4+2];
 +  }
 +
-+  free(used);
-+  free(spots);
 +  free(buf);
 +}
 --- a/gif.c
 +++ b/gif.c
-@@ -56,6 +56,9 @@
+@@ -56,6 +56,11 @@
  
  void gif_output()
  {
 +  if (do_markers)
 +    warning("markers not supported with GIF output");
++  if (do_label)
++    warning("labeling not supported with GIF output");
 +
    compute_positions();
    scan_map();
@@ -471,7 +561,7 @@ __END__
  
  static FILE    *outs;
  static unsigned bytes_per_row;
-+static u_char  *image;          /* whole image, if drawing markers */
++static u_char  *image;          /* whole image, if annotating it */
 +static u_char  *next_row;
  
  
@@ -482,15 +572,15 @@ __END__
    ppm_setup(stdout);
 -  render(ppm_row);
 +
-+  if (do_markers)
++  if (do_markers || do_label)
 +  {
-+    /* markers go on top, so collect the whole image before writing it
++    /* these go on top, so collect the whole image before writing it
 +     */
 +    image = (u_char *) malloc((size_t) bytes_per_row * hght);
 +    assert(image != NULL);
 +    next_row = image;
 +    render(ppm_row);
-+    cg_draw_markers(image);
++    cg_annotate(image);
 +    if (fwrite(image, bytes_per_row, hght, outs) != hght)
 +      fatal("error writing PPM output");
 +    free(image);
@@ -519,7 +609,15 @@ __END__
    return 0;
 --- a/xearth.c
 +++ b/xearth.c
-@@ -488,6 +488,10 @@
+@@ -104,6 +104,7 @@
+ int      grid_big;              /* lon/lat grid line spacing   */
+ int      grid_small;            /* dot spacing along grids     */
+ int      do_label;              /* label image                 */
++char    *labelpos = NULL;       /* label position (PPM only)   */
+ int      do_markers;            /* display markers (X only)    */
+ char    *markerfile;            /* for user-spec. marker info  */
+ int      wait_time;             /* wait time between redraw    */
+@@ -488,6 +489,10 @@
  
    progname = argv[0];
  
@@ -530,7 +628,21 @@ __END__
    for (i=1; i<argc; i++)
    {
      if (strcmp(argv[i], "-proj") == 0)
-@@ -560,7 +564,6 @@
+@@ -545,7 +550,6 @@
+     else if (strcmp(argv[i], "-label") == 0)
+     {
+       do_label = 1;
+-      warning("labeling not supported with GIF and PPM output");
+     }
+     else if (strcmp(argv[i], "-nolabel") == 0)
+     {
+@@ -555,12 +559,11 @@
+     {
+       i += 1;
+       if (i >= argc) usage("missing arg to -labelpos");
+-      warning("-labelpos not relevant for GIF or PPM output");
++      labelpos = argv[i];
+     }
      else if (strcmp(argv[i], "-markers") == 0)
      {
        do_markers = 1;
@@ -554,20 +666,29 @@ __END__
  } MarkerInfo;
  
 +/* cgmarkers.c */
-+extern void cg_draw_markers _P((u_char *));
++extern void cg_annotate _P((u_char *));
 +
  /* dither.c */
  extern int     dither_ncolors;
  extern u_char *dither_colormap;
+@@ -308,6 +311,7 @@
+ extern int    grid_big;
+ extern int    grid_small;
+ extern int    do_label;
++extern char  *labelpos;
+ extern int    do_markers;
+ extern char  *markerfile;
+ extern int    wait_time;
 --- a/xearth.man
 +++ b/xearth.man
-@@ -327,6 +327,10 @@
+@@ -327,6 +327,11 @@
  indicating the location of interesting places on the Earth's
  surface. Markers are enabled by default.
  
-+This version has been modified to support markers in PPM output as
-+well, where they are disabled by default. Markers are not supported in
-+GIF output.
++This version has been modified to support markers and labels in PPM
++output as well. There, markers are disabled by default, and the label defaults
++to one line height from the lower right-hand corner. Neither is
++supported in GIF output.
 +
  .TP
  .B \-markerfile \fIfile\fP
