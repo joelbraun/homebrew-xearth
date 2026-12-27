@@ -1,6 +1,6 @@
 # xearth for macOS
 
-A Homebrew tap for [xearth](https://xearth.org/) 1.1, Kirk Johnson's 1999 program that draws the Earth as seen from space, lit by the current position of the sun. It includes `xearth-wallpaper`, which sets the image as your macOS wallpaper without an X server.
+A Homebrew tap for [xearth](https://xearth.org/), Kirk Johnson's 1993 program that draws the Earth as seen from space, lit by the current position of the sun. This is version 1.1, the 1999 release; see [HISTORY](HISTORY) for the original release notes. It includes `xearth-wallpaper`, which sets the image as your macOS wallpaper without an X server.
 
 ![A Mac desktop with xearth as the wallpaper: a shaded globe with a grid, city names, stars and a label](images/screenshot.png)
 
