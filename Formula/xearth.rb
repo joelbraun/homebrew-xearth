@@ -5,6 +5,7 @@ class Xearth < Formula
   sha256 "bcb1407cc35b3f6dd3606b2c6072273b6a912cbd9ed1ae22fb2d26694541309c"
   # Free to use, modify and distribute for non-commercial purposes only
   license :cannot_represent
+  revision 1
 
   depends_on "libx11"
   depends_on "libxt"
@@ -104,7 +105,15 @@ class Xearth < Formula
         die "could not set the wallpaper"
       fi
 
-      find "$dir" -maxdepth 1 -type f -name 'earth-*.png' ! -path "$frame" -delete
+      # Delete old frames, but keep the newest 12 and any that macOS still refers
+      # to: other Spaces and displays keep showing the frame they were last given.
+      store="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
+      frames=("$dir"/earth-*.png)
+      for ((i = 0; i < ${#frames[@]} - 12; i++)); do
+        if ! LC_ALL=C grep -aqF "${frames[i]##*/}" "$store" 2>/dev/null; then
+          rm -f "${frames[i]}"
+        fi
+      done
     BASH
     bin.install "xearth-wallpaper"
   end

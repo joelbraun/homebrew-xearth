@@ -52,7 +52,8 @@ To mark your own places, add `-markerfile` with a full path (`~` is not expanded
 ## Known limits
 
 - All displays get the same image, rendered at the main display's size.
-- macOS may only change the wallpaper of the current Space, and old images are deleted. Other Spaces may lose their image until the next update there.
+- macOS only changes the wallpaper of the current Space. Other Spaces keep what they had until an update runs while you are there.
+- The last 12 images, plus any that a Space or display still uses, are kept in `~/Library/Application Support/xearth`. Older ones are deleted.
 
 ## License
 
