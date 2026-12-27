@@ -2,6 +2,8 @@
 
 A Homebrew tap for [xearth](https://xearth.org/) 1.1, Kirk Johnson's 1999 program that draws the Earth as seen from space, lit by the current position of the sun. It includes `xearth-wallpaper`, which sets the image as your macOS wallpaper without an X server.
 
+![A Mac desktop with xearth as the wallpaper: a shaded globe with a grid, city names, stars and a label](images/screenshot.png)
+
 ## Install
 
 ```sh
@@ -44,6 +46,29 @@ To mark your own places, add `-markerfile` with a full path (`~` is not expanded
 ```
 42.33 -71.08 "Boston, MA"
 48.1  11.6   "München"  align=left
+```
+
+### Example: the screenshot above
+
+This is the `~/.xearth-wallpaper` used for the screenshot, on a 3456 × 2234 display. `-shift` is in pixels and moves the globe up to clear the Dock, so adjust it and `-mag` to suit your screen.
+
+```
+-mag 0.82
+-shift "0 -57"
+-pos "sunrel 15 50"
+-rot galactic
+-shade
+-day 100
+-night 22
+-term 25
+-grid
+-grid1 9
+-grid2 60
+-markers
+-stars
+-starfreq 0.006
+-bigstars 60
+-label
 ```
 
 ## Changes from xearth 1.1
