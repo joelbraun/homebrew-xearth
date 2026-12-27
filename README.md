@@ -41,7 +41,7 @@ cat > ~/.xearth-wallpaper <<'EOF'
 EOF
 ```
 
-Stop with `brew services stop xearth`. This doesn't bring back your previous wallpaper, so make a note of it first.
+Stop with `brew services stop xearth`. This doesn't bring back your previous wallpaper. 
 
 ## Options
 
