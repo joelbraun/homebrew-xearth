@@ -5,7 +5,7 @@ class Xearth < Formula
   sha256 "bcb1407cc35b3f6dd3606b2c6072273b6a912cbd9ed1ae22fb2d26694541309c"
   # Free to use, modify and distribute for non-commercial purposes only
   license :cannot_represent
-  revision 2
+  revision 3
 
   depends_on "libx11"
   depends_on "libxt"
@@ -56,16 +56,20 @@ class Xearth < Formula
       fi
 
       # screens[0] is the main display (the one with the menu bar)
-      size=$(/usr/bin/osascript -l JavaScript -e '
+      info=$(/usr/bin/osascript -l JavaScript -e '
         ObjC.import("AppKit");
         const s = $.NSScreen.screens.objectAtIndex(0);
         const k = s.backingScaleFactor;
-        Math.round(s.frame.size.width * k) + " " + Math.round(s.frame.size.height * k);
+        const u = $.NSWorkspace.sharedWorkspace.desktopImageURLForScreen(s);
+        const p = u.isNil() ? "" : ObjC.unwrap(u.path);
+        Math.round(s.frame.size.width * k) + " " + Math.round(s.frame.size.height * k) + "\\n" + p;
       ') || die "cannot get the screen size"
+      size=${info%%$'\\n'*}
+      current=${info#*$'\\n'}
       [[ "$size" =~ ^[1-9][0-9]*\\ [1-9][0-9]*$ ]] || die "unexpected screen size: $size"
 
       mkdir -p "$dir"
-      tmp=$(mktemp -d "${TMPDIR:-/tmp}/xearth.XXXXXX")
+      tmp=$(mktemp -d "$dir/.tmp.XXXXXX")
       trap 'rm -rf "$tmp"' EXIT
 
       # xearth takes the size as a single "W H" argument. The output format goes
@@ -84,9 +88,15 @@ class Xearth < Formula
         to_png "$tmp/earth.gif" || die "sips could not convert the image"
       fi
 
-      # Use a new name every time: macOS may ignore changes to the same path
-      frame="$dir/earth-$(date +%Y%m%d-%H%M%S)-$$.png"
-      mv "$tmp/earth.png" "$frame"
+      # Alternate between two fixed paths: macOS ignores updates to the same
+      # path, but registers every unique path permanently in System Settings'
+      # "Your Photos" list (and caches copies of each).
+      if [[ "$current" == "$dir/earth-a.png" ]]; then
+        frame="$dir/earth-b.png"
+      else
+        frame="$dir/earth-a.png"
+      fi
+      mv -f "$tmp/earth.png" "$frame"
 
       if ! /usr/bin/osascript -l JavaScript -e '
         ObjC.import("AppKit");
@@ -102,17 +112,16 @@ class Xearth < Formula
           }
         }
       ' "$frame" >/dev/null; then
-        rm -f "$frame"
         die "could not set the wallpaper"
       fi
 
-      # Delete old frames, but keep the newest 12 and any that macOS still refers
-      # to: other Spaces and displays keep showing the frame they were last given.
+      # Clean up legacy timestamped frames from earlier versions that are no
+      # longer referenced by macOS.
       store="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
-      frames=("$dir"/earth-*.png)
-      for ((i = 0; i < ${#frames[@]} - 12; i++)); do
-        if ! LC_ALL=C grep -aqF "${frames[i]##*/}" "$store" 2>/dev/null; then
-          rm -f "${frames[i]}"
+      shopt -s nullglob
+      for old in "$dir"/earth-[0-9]*.png; do
+        if ! LC_ALL=C grep -aqF "${old##*/}" "$store" 2>/dev/null; then
+          rm -f "$old"
         fi
       done
     BASH

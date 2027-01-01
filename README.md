@@ -74,7 +74,7 @@ To mark your own places, add `-markerfile` with a full path (`~` is not expanded
 
 - All displays get the same image, rendered at the main display's size.
 - macOS only changes the wallpaper of the current Space. Other Spaces keep what they had until an update runs while you are there.
-- The last 12 images, plus any that a Space or display still uses, are kept in `~/Library/Application Support/xearth`. Older ones are deleted.
+- Two files (`earth-a.png` and `earth-b.png`) are alternated in `~/Library/Application Support/xearth` so macOS reloads the wallpaper on each update without accumulating entries in System Settings.
 
 ## License
 
